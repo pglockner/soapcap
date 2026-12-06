@@ -1,0 +1,37 @@
+name: De-identify packages
+
+# Installs the de-identify helper's package list on an Apple silicon Mac and
+# checks that mlx loads (test/deidentify-packages.sh). A list resolved on
+# another platform drops mlx-metal and breaks the helper's install on a Mac;
+# nothing in "Lint and tests" installs these packages. Several hundred MB, so
+# it runs only when the list, the script or this workflow changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/deidentify/**
+      - test/deidentify-packages.sh
+      - .github/workflows/deidentify-packages.yml
+  pull_request:
+    paths:
+      - tools/deidentify/**
+      - test/deidentify-packages.sh
+      - .github/workflows/deidentify-packages.yml
+  workflow_dispatch:
+
+jobs:
+  deidentify-packages:
+    # GitHub only, like "Lint and tests"'s macos job: a Forgejo instance has
+    # no macOS runner.
+    if: github.server_url == 'https://github.com'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: install the packages and load mlx
+        run: |
+          # install.sh gets uv the same way when it's missing.
+          command -v uv >/dev/null 2>&1 || brew install uv
+          uv --version
+          test/deidentify-packages.sh
