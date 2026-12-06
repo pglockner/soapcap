@@ -676,6 +676,17 @@ flow_run none SOAPCAP_DEIDENTIFY_BIN="$FLOW_BIN/deid-fail" -- deidentify
 assert_eq "deidentify: a failed helper exits non-zero" "1" "$FLOW_RC"
 assert_eq "deidentify: ...and prints nothing, not even what the helper wrote" "" "$FLOW_OUT"
 
+# A failed install leaves a helper whose --version still works.
+cat > "$FLOW_BIN/deid-incomplete" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = --version ] && { echo "helper 0.3.1"; exit 0; }
+exit 2
+STUB
+chmod +x "$FLOW_BIN/deid-incomplete"
+flow_run none SOAPCAP_DEIDENTIFY_BIN="$FLOW_BIN/deid-incomplete" -- doctor
+assert_contains "doctor: a helper that answers --version but can't redact is reported broken" \
+  "$FLOW_ERR" "FAIL  de-identify helper set up but doesn't work"
+
 # --- one context size per note, an output cap, the host check -------------
 
 awk 'BEGIN { for (i = 0; i < 150; i++) print "Client: one two three four five six seven eight nine ten eleven twelve" }' > "$FLOW_DIR/long.txt"

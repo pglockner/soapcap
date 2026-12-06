@@ -138,13 +138,7 @@ CATALOG
     sc_info "  --    fzf not installed — 'note' with no FILE needs one piped in instead"
     sc_info "        install with: brew install fzf"
   fi
-  if [ -x "$SOAPCAP_DEIDENTIFY_BIN" ] && "$SOAPCAP_DEIDENTIFY_BIN" --version >/dev/null 2>&1; then
-    sc_info "  ok    de-identify helper set up and runs ($SOAPCAP_DEIDENTIFY_BIN)"
-  else
-    sc_info "  --    de-identify helper not set up — only needed for 'soapcap deidentify'"
-    sc_info "        (and the optional note de-identify offer in 'soapcap session')"
-    sc_info "        set up with: tools/deidentify/install.sh   (install.sh offers it too)"
-  fi
+  sc_doctor_deidentify || fail=1
 
   sc_info ""
   if [ "$fail" -eq 0 ]; then
@@ -153,4 +147,36 @@ CATALOG
     sc_info "One or more checks failed — see above."
   fi
   return "$fail"
+}
+
+# The de-identify helper: not set up is fine (it's optional); set up means it
+# has to redact. It gets the made-up sentence install.sh ends with, offline
+# (as every run is), and must exit 0 with the name gone and the rest of the
+# sentence back; --version alone answers even when the model or packages are
+# missing. Returns 1 only when it's set up and doesn't work. The helper's own
+# message isn't shown: the exit code says enough.
+sc_doctor_deidentify() {
+  local bin="$SOAPCAP_DEIDENTIFY_BIN" out rc
+  if [ ! -x "$bin" ]; then
+    sc_info "  --    de-identify helper not set up — only needed for 'soapcap deidentify'"
+    sc_info "        (and the optional note de-identify offer in 'soapcap session')"
+    sc_info "        set up with: tools/deidentify/install.sh   (install.sh offers it too)"
+    return 0
+  fi
+  out=$(printf 'My name is Jordan Fitzgerald.' | "$bin" 2>/dev/null); rc=$?
+  case "$rc:$out" in
+    *Jordan*|*Fitzgerald*) ;;
+    "0:My name is "*)
+      sc_info "  ok    de-identify helper set up and redacts ($bin)"
+      return 0 ;;
+  esac
+  if [ "$rc" -eq 2 ]; then
+    sc_info "  FAIL  de-identify helper set up but doesn't work: its model or packages"
+    sc_info "        are not complete"
+  else
+    sc_info "  FAIL  de-identify helper set up but doesn't work: it didn't redact a"
+    sc_info "        test name (exit $rc)"
+  fi
+  sc_info "        set it up again with: ${SC_ROOT:-.}/tools/deidentify/install.sh"
+  return 1
 }

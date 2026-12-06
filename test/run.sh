@@ -4,7 +4,8 @@
 # (test/flow.sh) that run the real bin/soapcap against fake yap, curl and
 # pbcopy (test/stubs/), both off a terminal and on one. Not covered: real
 # audio, macOS permissions, the models themselves (test/samples.sh runs a
-# real one over the sample transcripts), doctor, and install.sh.
+# real one over the sample transcripts), doctor (but for its de-identify
+# helper check), and install.sh.
 #
 # Run with: test/run.sh
 # Exits non-zero if anything fails, so it's usable from CI.
@@ -273,6 +274,51 @@ Camila will call on Friday: she agreed." note
 assert_eq "deidentify: in a note, the text before a colon is redacted too" \
   "PLAN:
 CAMILA WILL CALL ON FRIDAY: SHE AGREED." "$SC_DEIDENTIFY_TRANSCRIPT"
+rm -f "$stub"
+
+# --- doctor: the de-identify helper ---------------------------------------
+
+SOAPCAP_DEIDENTIFY_BIN="/nonexistent/soapcap-deidentify-helper"
+out=$(sc_doctor_deidentify 2>&1); rc=$?
+assert_contains "doctor: a helper that isn't set up is optional" "$out" "--    de-identify helper not set up"
+assert_eq "doctor: ...and isn't a failed check" "0" "$rc"
+
+stub=$(mktemp)
+printf '#!/usr/bin/env bash\nsed "s/Jordan Fitzgerald/[FIRST_NAME_1] [LAST_NAME_1]/"\necho "redacted 2 span(s)" >&2\n' > "$stub"; chmod +x "$stub"
+SOAPCAP_DEIDENTIFY_BIN="$stub"
+out=$(sc_doctor_deidentify 2>&1); rc=$?
+assert_contains "doctor: a helper that redacts is ok" "$out" "ok    de-identify helper set up and redacts"
+assert_eq "doctor: ...and passes" "0" "$rc"
+rm -f "$stub"
+
+# What an install that failed at the model step leaves: --version answers,
+# a run exits 2. The helper's own message mentions tampering; doctor
+# mustn't repeat it.
+stub=$(mktemp)
+cat > "$stub" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = --version ] && { echo "helper 0.3.1"; exit 0; }
+echo "model weights unavailable: Model integrity verification failed. Report suspected tampering." >&2
+exit 2
+STUB
+chmod +x "$stub"
+SOAPCAP_DEIDENTIFY_BIN="$stub"
+out=$(sc_doctor_deidentify 2>&1); rc=$?
+assert_contains "doctor: a helper whose --version works but whose run exits 2 is reported broken" \
+  "$out" "FAIL  de-identify helper set up but doesn't work: its model or packages"
+assert_contains "doctor: ...with the fix" "$out" "/tools/deidentify/install.sh"
+assert_not_contains "doctor: ...without the helper's own message" "$out" "tampering"
+assert_eq "doctor: ...and is a failed check" "1" "$rc"
+rm -f "$stub"
+
+# Exits 0 but leaves the name in: worse than failing.
+stub=$(mktemp)
+printf '#!/usr/bin/env bash\ncat\necho "no entities detected" >&2\n' > "$stub"; chmod +x "$stub"
+SOAPCAP_DEIDENTIFY_BIN="$stub"
+out=$(sc_doctor_deidentify 2>&1); rc=$?
+assert_contains "doctor: a helper that leaves the test name in is reported broken" \
+  "$out" "FAIL  de-identify helper set up but doesn't work: it didn't redact a"
+assert_eq "doctor: ...and is a failed check" "1" "$rc"
 rm -f "$stub"
 
 # --- structured style: rendering (lib/structured/render.jq) -------------
