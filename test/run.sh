@@ -233,14 +233,22 @@ assert_eq "deidentify: helper crash fails closed (no transcript set)" "" "$SC_DE
 assert_eq "deidentify: helper crash returns non-zero" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
 rm -f "$stub"
 
-stub=$(mktemp)
-printf '#!/usr/bin/env bash\necho "model weights unavailable" >&2\nexit 2\n' > "$stub"; chmod +x "$stub"
+# Exit 2 is an install that didn't finish. The real helper's message then is
+# OpenMed's, about integrity and tampering; the user gets a plain one instead.
+stub=$(mktemp); errf=$(mktemp)
+printf '#!/usr/bin/env bash\necho "model weights unavailable: Model integrity verification failed. Report suspected tampering." >&2\nexit 2\n' > "$stub"; chmod +x "$stub"
 SOAPCAP_DEIDENTIFY_BIN="$stub"
-sc_deidentify_transcript "Therapist: Hi Sarah, how are you"
+sc_deidentify_transcript "Therapist: Hi Sarah, how are you" 2>"$errf"
 rc=$?
+err=$(cat "$errf")
 assert_eq "deidentify: helper exit-2 (no weights) fails closed" "" "$SC_DEIDENTIFY_TRANSCRIPT"
 assert_eq "deidentify: helper exit-2 returns non-zero" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
-rm -f "$stub"
+assert_contains "deidentify: helper exit-2 says the model or packages are not complete" \
+  "$err" "the de-identify helper's model or packages are not complete"
+assert_contains "deidentify: ...and to run its installer again" "$err" "/tools/deidentify/install.sh again"
+assert_not_contains "deidentify: ...without the helper's own message" "$err" "integrity"
+assert_not_contains "deidentify: ...or its talk of tampering" "$err" "tampering"
+rm -f "$stub" "$errf"
 
 stub=$(mktemp)
 printf '#!/usr/bin/env bash\ncat\necho "no entities detected" >&2\n' > "$stub"; chmod +x "$stub"
@@ -320,6 +328,65 @@ assert_contains "doctor: a helper that leaves the test name in is reported broke
   "$out" "FAIL  de-identify helper set up but doesn't work: it didn't redact a"
 assert_eq "doctor: ...and is a failed check" "1" "$rc"
 rm -f "$stub"
+
+# --- install.sh: is the helper set up? (sc_deidentify_state) ---------------
+#
+# install.sh can't run here (Homebrew, models), so this tests the decision it
+# makes: ok is set up; absent is offered; anything else is offered as a
+# repair. install.sh runs under set -e, which a failing helper mustn't trip.
+
+state() { ( set -eu; sc_deidentify_state "$1"; echo "$SC_DEIDENTIFY_STATE" ); }
+assert_eq "install.sh: no helper is not set up (offered)" "absent" \
+  "$(state /nonexistent/soapcap-deidentify-helper)"
+stub=$(mktemp)
+printf '#!/usr/bin/env bash\nsed "s/Jordan Fitzgerald/[FIRST_NAME_1] [LAST_NAME_1]/"\n' > "$stub"; chmod +x "$stub"
+assert_eq "install.sh: a helper that redacts is set up" "ok" "$(state "$stub")"
+cat > "$stub" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = --version ] && { echo "helper 0.3.1"; exit 0; }
+exit 2
+STUB
+assert_eq "install.sh: a launcher left by a failed install is offered as a repair, under set -e" \
+  "incomplete" "$(state "$stub")"
+rm -f "$stub"
+
+# --- tools/deidentify/install.sh: a failed install leaves no launcher -------
+#
+# Run for real against stand-ins for uname, uv and the environment's Python,
+# so it fails where a real install can: at the model download, and at the
+# packages over an earlier good install. A launcher left behind looks set up
+# to soapcap. (Its success path needs the real model's checksum; not here.)
+
+di_dir=$(mktemp -d)
+mkdir -p "$di_dir/bin"
+printf '#!/bin/sh\necho arm64\n' > "$di_dir/bin/uname"
+cat > "$di_dir/bin/uv" <<'STUB'
+#!/bin/sh
+# uv venv ... DIR: a Python whose every run fails, as one without the model's
+# packages does. uv pip sync: fails when STUB_UV_SYNC=fail.
+case "$1" in
+  venv) eval "d=\${$#}"; mkdir -p "$d/bin"; printf '#!/bin/sh\nexit 1\n' > "$d/bin/python"; chmod +x "$d/bin/python" ;;
+  pip) [ "${STUB_UV_SYNC:-}" != fail ] ;;
+esac
+STUB
+chmod +x "$di_dir/bin/uname" "$di_dir/bin/uv"
+di_install() {
+  env -i PATH="$di_dir/bin:/usr/bin:/bin" HOME="$di_dir/home" SOAPCAP_DEIDENTIFY_DIR="$di_dir/deid" "$@" \
+    "$here/tools/deidentify/install.sh" >/dev/null 2>&1
+}
+
+di_install; rc=$?
+assert_eq "helper install: a failed model download exits non-zero" "1" "$rc"
+assert_eq "helper install: ...and leaves no launcher soapcap would take for set up" "no" \
+  "$([ -e "$di_dir/deid/soapcap-deidentify-helper" ] && echo yes || echo no)"
+assert_eq "helper install: ...nor its unfinished one" "" "$(cd "$di_dir/deid" && ls soapcap-deidentify-helper* 2>/dev/null)"
+
+printf '#!/bin/sh\necho earlier\n' > "$di_dir/deid/soapcap-deidentify-helper"; chmod +x "$di_dir/deid/soapcap-deidentify-helper"
+di_install STUB_UV_SYNC=fail; rc=$?
+assert_eq "helper install: a failed package step over an earlier install exits non-zero" "1" "$rc"
+assert_eq "helper install: ...and takes the earlier launcher away" "no" \
+  "$([ -e "$di_dir/deid/soapcap-deidentify-helper" ] && echo yes || echo no)"
+rm -rf "$di_dir"
 
 # --- structured style: rendering (lib/structured/render.jq) -------------
 

@@ -14,8 +14,17 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dir="${SOAPCAP_DEIDENTIFY_DIR:-$HOME/.local/share/soapcap/deidentify}"
 venv="$dir/venv"
 launcher="$dir/soapcap-deidentify-helper"
+# shellcheck source=lib/deidentify.sh
+. "$here/../../lib/deidentify.sh"   # sc_deidentify_state
 
 die() { echo "de-identify setup: $*" >&2; exit 1; }
+
+# soapcap treats the launcher as "set up", so it exists only after a run whose
+# last check passed: any earlier one goes now, and this run builds its own
+# under another name, moved into place at the end.
+rm -f "$launcher"
+new="$launcher.new"
+trap 'rm -f "$new"' EXIT
 
 [ "$(uname -m)" = arm64 ] || die "needs an Apple silicon Mac"
 if ! command -v uv >/dev/null 2>&1; then
@@ -39,26 +48,29 @@ if ! uv pip sync --quiet --python "$venv/bin/python" --require-hashes \
 fi
 
 # --- 2. the launcher soapcap runs --------------------------------------------
-cat > "$launcher" <<LAUNCHER
+cat > "$new" <<LAUNCHER
 #!/bin/sh
 exec "$venv/bin/python" "$here/deidentify.py" "\$@"
 LAUNCHER
-chmod +x "$launcher"
+chmod +x "$new"
 
 # --- 3. the model (~130MB; the only step that uses the network at run time) --
 echo "==> Downloading the PII model (~130MB, one time; no transcript data involved)"
-"$launcher" --fetch 2>"$dir/fetch.log" || { cat "$dir/fetch.log" >&2; die "model download failed — re-run to retry"; }
+"$new" --fetch 2>"$dir/fetch.log" || { cat "$dir/fetch.log" >&2; die "model download failed — re-run to retry"; }
 weights=$(find "$dir/models" -name weights.safetensors | head -n 1)
 [ -n "$weights" ] || die "the model's weights weren't downloaded"
 if [ "$(shasum -a 256 "$weights" | cut -d' ' -f1)" != "$WEIGHTS_SHA256" ]; then
   die "downloaded weights don't match the tested model's checksum — the upstream file may have changed"
 fi
 
-# --- 4. check it works, offline -----------------------------------------------
-out=$(printf 'My name is Jordan Fitzgerald.' | "$launcher" 2>/dev/null) || die "the helper doesn't run — see $dir/install.log"
-case "$out" in
-  *Jordan*|*Fitzgerald*) die "the helper ran but didn't redact a test name" ;;
+# --- 4. check it works, offline, then put it in place ------------------------
+sc_deidentify_state "$new"
+case "$SC_DEIDENTIFY_STATE" in
+  ok) ;;
+  incomplete) die "the helper's model or packages are not complete — see $dir/install.log" ;;
+  *) die "the helper didn't redact a test name (exit $SC_DEIDENTIFY_EXIT) — see $dir/install.log" ;;
 esac
+mv "$new" "$launcher"
 
 cat <<DONE
 

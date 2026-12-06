@@ -20,10 +20,13 @@ Homebrew, and nothing else: no Python, no Xcode.
 | uv | Installs [uv](https://docs.astral.sh/uv/) with Homebrew if it's missing. uv downloads its own Python 3.12, so the Mac's Python (or lack of one) doesn't matter. | ~40MB |
 | Packages | Creates a private environment and installs the exact package versions in `requirements.txt`, each checked against its recorded hash. | ~440MB |
 | Model | Downloads the model's weights from Hugging Face and checks them against a recorded checksum. | ~130MB |
-| Check | Redacts a test sentence with the network switched off. | — |
+| Check | Redacts a test sentence with the network switched off, then puts the launcher soapcap runs in place. | — |
 
 Everything lands in `~/.local/share/soapcap/deidentify`
-(`SOAPCAP_DEIDENTIFY_DIR`); delete that folder to remove it. Re-running the
+(`SOAPCAP_DEIDENTIFY_DIR`); delete that folder to remove it. Until a run of
+the script gets through the check, there is no launcher and soapcap treats
+de-identification as not set up; a run starts by removing the launcher, so
+one that fails leaves none, even over an earlier install. Re-running the
 script is safe and repairs a partial install. Moving the soapcap folder
 afterwards means re-running it, because the launcher it writes points at
 `deidentify.py` here.

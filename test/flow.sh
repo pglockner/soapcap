@@ -676,16 +676,24 @@ flow_run none SOAPCAP_DEIDENTIFY_BIN="$FLOW_BIN/deid-fail" -- deidentify
 assert_eq "deidentify: a failed helper exits non-zero" "1" "$FLOW_RC"
 assert_eq "deidentify: ...and prints nothing, not even what the helper wrote" "" "$FLOW_OUT"
 
-# A failed install leaves a helper whose --version still works.
+# A failed install leaves a helper whose --version still works, and whose
+# runs exit 2 with OpenMed's message about integrity and tampering.
 cat > "$FLOW_BIN/deid-incomplete" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" = --version ] && { echo "helper 0.3.1"; exit 0; }
+echo "model weights unavailable: Model integrity verification failed. Report suspected tampering." >&2
 exit 2
 STUB
 chmod +x "$FLOW_BIN/deid-incomplete"
 flow_run none SOAPCAP_DEIDENTIFY_BIN="$FLOW_BIN/deid-incomplete" -- doctor
 assert_contains "doctor: a helper that answers --version but can't redact is reported broken" \
   "$FLOW_ERR" "FAIL  de-identify helper set up but doesn't work"
+flow_run none SOAPCAP_DEIDENTIFY_BIN="$FLOW_BIN/deid-incomplete" -- deidentify
+assert_eq "deidentify: an unfinished helper install exits non-zero" "1" "$FLOW_RC"
+assert_eq "deidentify: ...prints nothing" "" "$FLOW_OUT"
+assert_contains "deidentify: ...says to finish setting it up" "$FLOW_ERR" "model or packages are not complete"
+assert_contains "deidentify: ...still says nothing was printed" "$FLOW_ERR" "Nothing was printed"
+assert_not_contains "deidentify: ...and doesn't pass on talk of tampering" "$FLOW_ERR" "tampering"
 
 # --- one context size per note, an output cap, the host check -------------
 
