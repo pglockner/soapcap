@@ -61,6 +61,8 @@ cfg="${SOAPCAP_CONFIG:-$HOME/.config/soapcap/config.sh}"
 . "$here/lib/model.sh"   # sc_save_model_config, sc_retired_pulled, sc_retired_fallback
 # shellcheck source=lib/install_level.sh
 . "$here/lib/install_level.sh"   # sc_install_record
+# shellcheck source=lib/deidentify.sh
+. "$here/lib/deidentify.sh"   # sc_deidentify_state
 
 # Settings renamed when Bonsai's llama-server became the engine for every
 # tested model; commented-out examples are renamed too.
@@ -345,11 +347,17 @@ fi
 
 deidentify_ready=0
 deidentify_dir="${SOAPCAP_DEIDENTIFY_DIR:-$HOME/.local/share/soapcap/deidentify}"
-if [ -x "$deidentify_dir/soapcap-deidentify-helper" ]; then
+# Set up means it works (doctor's test), not just that its launcher exists.
+sc_deidentify_state "$deidentify_dir/soapcap-deidentify-helper"
+if [ "$SC_DEIDENTIFY_STATE" = ok ]; then
   deidentify_ready=1
 elif [ -t 0 ]; then
   echo
-  printf "Set up local de-identification (soapcap deidentify — on-device PII redaction; ~700MB, a few minutes)? [Y/n] "
+  if [ "$SC_DEIDENTIFY_STATE" = absent ]; then
+    printf "Set up local de-identification (soapcap deidentify — on-device PII redaction; ~700MB, a few minutes)? [Y/n] "
+  else
+    printf "An earlier de-identification setup didn't finish, so soapcap deidentify doesn't work. Finish it now (a few minutes)? [Y/n] "
+  fi
   ans=""
   read -r ans || true
   case "$ans" in

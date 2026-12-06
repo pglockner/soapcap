@@ -1,6 +1,32 @@
 # shellcheck shell=bash
 # soapcap deidentify — local PII redaction via the de-identify helper.
 
+# sc_deidentify_state BIN
+#
+# Whether the de-identify helper at BIN works: the one test doctor, install.sh
+# and tools/deidentify/install.sh share. It gets the made-up sentence below
+# (offline, as every run is) and must exit 0 with the name gone and the rest
+# of the sentence back; --version alone answers even when the model or
+# packages are missing. Sets SC_DEIDENTIFY_STATE to ok, absent (nothing
+# executable at BIN), incomplete (exit 2: model or packages missing) or broken
+# (anything else), and SC_DEIDENTIFY_EXIT to the helper's exit code. Always
+# returns 0, so it is safe under set -e. Needs nothing else from lib/.
+# shellcheck disable=SC2034  # read by doctor, install.sh, tools/deidentify/install.sh
+sc_deidentify_state() {
+  local out rc
+  SC_DEIDENTIFY_STATE=absent; SC_DEIDENTIFY_EXIT=""
+  [ -x "$1" ] || return 0
+  out=$(printf 'My name is Jordan Fitzgerald.' | "$1" 2>/dev/null) && rc=0 || rc=$?
+  SC_DEIDENTIFY_EXIT=$rc
+  case "$rc:$out" in
+    *Jordan*|*Fitzgerald*) SC_DEIDENTIFY_STATE=broken ;;
+    "0:My name is "*)      SC_DEIDENTIFY_STATE=ok ;;
+    2:*)                   SC_DEIDENTIFY_STATE=incomplete ;;
+    *)                     SC_DEIDENTIFY_STATE=broken ;;
+  esac
+  return 0
+}
+
 # sc_deidentify_transcript TEXT [note]
 #
 # Runs TRANSCRIPT through the de-identify helper (tools/deidentify: OpenMed's
@@ -58,9 +84,12 @@ TRANSCRIPT
   rc=$?
   local helper_stderr; helper_stderr=$(cat "$errfile"); rm -f "$errfile"
 
+  # Exit 2: the install didn't finish. The helper's own message (OpenMed's,
+  # which can read like an attack) isn't shown; running the helper by hand
+  # prints it.
   if [ "$rc" -eq 2 ]; then
-    sc_err "de-identify model weights unavailable: $helper_stderr"
-    sc_err "re-run ${SC_ROOT:-.}/tools/deidentify/install.sh to download them"
+    sc_err "the de-identify helper's model or packages are not complete"
+    sc_err "run ${SC_ROOT:-.}/tools/deidentify/install.sh again to finish setting it up"
     return 1
   elif [ "$rc" -ne 0 ]; then
     sc_err "de-identify helper failed: $helper_stderr"
