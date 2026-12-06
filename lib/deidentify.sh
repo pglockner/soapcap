@@ -27,6 +27,27 @@ sc_deidentify_state() {
   return 0
 }
 
+# sc_deidentify_repair_offer — once a run has found the helper's install
+# unfinished (SC_DEIDENTIFY_UNFINISHED), offers to finish it now with
+# tools/deidentify/install.sh. Asked only when a person is at the terminal
+# (stdin and stderr both one) and the helper soapcap runs is the one that
+# installer puts in place. The installer's output goes to the terminal,
+# never down a pipe soapcap writes to. Returns 0 once the setup has
+# finished; 1 when it wasn't offered, was declined, or failed (the
+# installer has said why).
+sc_deidentify_repair_offer() {
+  [ "${SC_DEIDENTIFY_UNFINISHED:-}" = 1 ] && [ -t 0 ] && [ -t 2 ] || return 1
+  [ "$SOAPCAP_DEIDENTIFY_BIN" = "$SOAPCAP_DEIDENTIFY_DIR/soapcap-deidentify-helper" ] || return 1
+  # The question stays short: gum shows it on one line, cut at the window's
+  # width.
+  sc_info ""
+  sc_info "De-identification's setup isn't finished; ${SC_ROOT:-.}/tools/deidentify/install.sh finishes it."
+  sc_confirm "Run it now (a few minutes)?" || return 1
+  SOAPCAP_DEIDENTIFY_DIR="$SOAPCAP_DEIDENTIFY_DIR" "${SC_ROOT:-.}/tools/deidentify/install.sh" >&2 || return 1
+  SC_DEIDENTIFY_UNFINISHED=""
+  return 0
+}
+
 # sc_deidentify_transcript TEXT [note]
 #
 # Runs TRANSCRIPT through the de-identify helper (tools/deidentify: OpenMed's
@@ -42,10 +63,12 @@ sc_deidentify_state() {
 # e.g. "redacted 4 span(s): FIRST_NAME x3, PHONE x1", straight from the
 # helper's own stderr) and returns 0. On failure both are cleared, an
 # actionable message goes to sc_err, and it returns 1 without exiting --
-# same contract as sc_generate_note. With "note" as the second argument TEXT
-# is a drafted note, which has no speaker labels: every line goes to the
-# helper whole (otherwise whatever came before a line's first ": " would be
-# taken for a label and skipped).
+# same contract as sc_generate_note. A helper that exits 2 (its install
+# didn't finish) also sets SC_DEIDENTIFY_UNFINISHED=1, which stays set for
+# the rest of the run (see sc_deidentify_repair_offer). With "note" as the
+# second argument TEXT is a drafted note, which has no speaker labels: every
+# line goes to the helper whole (otherwise whatever came before a line's
+# first ": " would be taken for a label and skipped).
 sc_deidentify_transcript() {
   SC_DEIDENTIFY_TRANSCRIPT=""
   SC_DEIDENTIFY_SUMMARY=""
@@ -88,6 +111,7 @@ TRANSCRIPT
   # which can read like an attack) isn't shown; running the helper by hand
   # prints it.
   if [ "$rc" -eq 2 ]; then
+    SC_DEIDENTIFY_UNFINISHED=1
     sc_err "the de-identify helper's model or packages are not complete"
     sc_err "run ${SC_ROOT:-.}/tools/deidentify/install.sh again to finish setting it up"
     return 1
@@ -140,9 +164,13 @@ sc_cmd_deidentify() {
   # No pipefail is set (bin/soapcap: set -u only), but none is needed:
   # sc_die below exits before anything reaches this command's stdout, so
   # a downstream `| soapcap note` sees zero bytes and hits its own
-  # existing "empty transcript" guard rather than a partial/bad note.
-  sc_deidentify_transcript "$transcript" \
-    || sc_die "de-identification failed — see above. Nothing was printed, to avoid passing unredacted PHI downstream."
+  # existing "empty transcript" guard rather than a partial/bad note. An
+  # unfinished helper install can be finished on the spot, and then the
+  # transcript is de-identified as asked.
+  if ! sc_deidentify_transcript "$transcript" \
+       && ! { sc_deidentify_repair_offer && sc_deidentify_transcript "$transcript"; }; then
+    sc_die "de-identification failed — see above. Nothing was printed, to avoid passing unredacted PHI downstream."
+  fi
   local redacted="$SC_DEIDENTIFY_TRANSCRIPT"
   sc_info "$SC_DEIDENTIFY_SUMMARY"
 

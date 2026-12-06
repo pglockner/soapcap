@@ -366,7 +366,7 @@ elif [ -t 0 ]; then
       if "$here/tools/deidentify/install.sh"; then
         deidentify_ready=1
       else
-        echo "==> De-identification setup failed. Re-run it any time: tools/deidentify/install.sh"
+        echo "==> De-identification isn't set up (see above for why and what to do)."
       fi
       ;;
   esac

@@ -355,24 +355,44 @@ rm -f "$stub"
 # Run for real against stand-ins for uname, uv and the environment's Python,
 # so it fails where a real install can: at the model download, and at the
 # packages over an earlier good install. A launcher left behind looks set up
-# to soapcap. (Its success path needs the real model's checksum; not here.)
+# to soapcap. The advice after a failed download depends on whether the
+# packages could work at all. (Its success path needs the real model's
+# checksum; not here.)
 
 di_dir=$(mktemp -d)
 mkdir -p "$di_dir/bin"
 printf '#!/bin/sh\necho arm64\n' > "$di_dir/bin/uname"
 cat > "$di_dir/bin/uv" <<'STUB'
 #!/bin/sh
-# uv venv ... DIR: a Python whose every run fails, as one without the model's
-# packages does. uv pip sync: fails when STUB_UV_SYNC=fail.
+# uv venv ... DIR: a Python whose helper runs fail with OpenMed's message, as
+# with #20's package list; its `python -c` (the mlx import) works unless
+# STUB_PACKAGES=broken. uv pip sync fails when STUB_UV_SYNC=fail, uv pip
+# check when STUB_PACKAGES=broken.
 case "$1" in
-  venv) eval "d=\${$#}"; mkdir -p "$d/bin"; printf '#!/bin/sh\nexit 1\n' > "$d/bin/python"; chmod +x "$d/bin/python" ;;
-  pip) [ "${STUB_UV_SYNC:-}" != fail ] ;;
+  venv)
+    eval "d=\${$#}"; mkdir -p "$d/bin"
+    cat > "$d/bin/python" <<'PY'
+#!/bin/sh
+[ "$1" = -c ] && { [ "${STUB_PACKAGES:-}" != broken ]; exit; }
+echo "Model integrity verification failed. Report suspected tampering." >&2
+exit 2
+PY
+    chmod +x "$d/bin/python" ;;
+  pip)
+    case "$2" in
+      sync)  [ "${STUB_UV_SYNC:-}" != fail ] ;;
+      check) [ "${STUB_PACKAGES:-}" != broken ] ;;
+    esac ;;
 esac
 STUB
 chmod +x "$di_dir/bin/uname" "$di_dir/bin/uv"
+# Sets DI_ERR to what the user was shown.
 di_install() {
   env -i PATH="$di_dir/bin:/usr/bin:/bin" HOME="$di_dir/home" SOAPCAP_DEIDENTIFY_DIR="$di_dir/deid" "$@" \
-    "$here/tools/deidentify/install.sh" >/dev/null 2>&1
+    "$here/tools/deidentify/install.sh" >/dev/null 2>"$di_dir/err"
+  local rc=$?
+  DI_ERR=$(cat "$di_dir/err")
+  return "$rc"
 }
 
 di_install; rc=$?
@@ -380,6 +400,19 @@ assert_eq "helper install: a failed model download exits non-zero" "1" "$rc"
 assert_eq "helper install: ...and leaves no launcher soapcap would take for set up" "no" \
   "$([ -e "$di_dir/deid/soapcap-deidentify-helper" ] && echo yes || echo no)"
 assert_eq "helper install: ...nor its unfinished one" "" "$(cd "$di_dir/deid" && ls soapcap-deidentify-helper* 2>/dev/null)"
+assert_contains "helper install: with packages that work, a failed download says a re-run retries it" \
+  "$DI_ERR" "Running this script again retries it"
+assert_contains "helper install: ...names the log with the details" "$DI_ERR" "$di_dir/deid/fetch.log"
+assert_not_contains "helper install: ...and doesn't pass on talk of tampering" "$DI_ERR" "tampering"
+
+# #20's list: it installed without an error, but mlx-metal was missing.
+di_install STUB_PACKAGES=broken; rc=$?
+assert_eq "helper install: packages that can't work here exit non-zero" "1" "$rc"
+assert_contains "helper install: ...say the packages are the problem" "$DI_ERR" "packages are not complete for this Mac"
+assert_contains "helper install: ...that a re-run won't fix it" "$DI_ERR" "Running this script again won't fix that"
+assert_contains "helper install: ...and to update soapcap first" "$DI_ERR" "update.command"
+assert_not_contains "helper install: ...never that a re-run retries" "$DI_ERR" "retries"
+assert_not_contains "helper install: ...nor talk of tampering" "$DI_ERR" "tampering"
 
 printf '#!/bin/sh\necho earlier\n' > "$di_dir/deid/soapcap-deidentify-helper"; chmod +x "$di_dir/deid/soapcap-deidentify-helper"
 di_install STUB_UV_SYNC=fail; rc=$?
