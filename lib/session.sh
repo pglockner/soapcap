@@ -367,4 +367,8 @@ sc_cmd_session() {
   else
     sc_info "$disk unless you redirected it yourself."
   fi
+  # The session went on without de-identification when the helper's install
+  # turned out unfinished; now that it's done, offer to finish the install
+  # so it works next time.
+  sc_deidentify_repair_offer || :
 }

@@ -27,7 +27,11 @@ Everything lands in `~/.local/share/soapcap/deidentify`
 the script gets through the check, there is no launcher and soapcap treats
 de-identification as not set up; a run starts by removing the launcher, so
 one that fails leaves none, even over an earlier install. Re-running the
-script is safe and repairs a partial install. Moving the soapcap folder
+script is safe and finishes a partial install, such as an interrupted
+download; when a failure is one a re-run can't fix (packages that don't work
+on this Mac), it says so and what will. A launcher left by an older,
+unfinished install gets an offer to finish it from `soapcap deidentify` and
+`soapcap session`, on a terminal. Moving the soapcap folder
 afterwards means re-running it, because the launcher it writes points at
 `deidentify.py` here.
 
