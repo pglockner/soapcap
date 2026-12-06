@@ -695,6 +695,31 @@ assert_contains "deidentify: ...says to finish setting it up" "$FLOW_ERR" "model
 assert_contains "deidentify: ...still says nothing was printed" "$FLOW_ERR" "Nothing was printed"
 assert_not_contains "deidentify: ...and doesn't pass on talk of tampering" "$FLOW_ERR" "tampering"
 
+# Which helper runs: stand-ins that name themselves, in the default folder
+# and in folders set by config.sh, the environment, or SOAPCAP_DEIDENTIFY_BIN.
+deid_named() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\ncat\necho "%s helper" >&2\n' "$2" > "$1/soapcap-deidentify-helper"
+  chmod +x "$1/soapcap-deidentify-helper"
+}
+deid_named "$FLOW_DIR/home/.local/share/soapcap/deidentify" default
+deid_named "$FLOW_DIR/deid-config" config
+deid_named "$FLOW_DIR/deid-env" env
+deid_named "$FLOW_DIR/deid-bin" bin
+printf 'SOAPCAP_DEIDENTIFY_DIR="%s"\n' "$FLOW_DIR/deid-config" > "$FLOW_DIR/deid-config.sh"
+flow_run none -- deidentify
+assert_contains "helper folder: by default, the one under ~/.local/share" "$FLOW_ERR" "default helper"
+flow_run none SOAPCAP_CONFIG="$FLOW_DIR/deid-config.sh" -- deidentify
+assert_contains "helper folder: one set only in config.sh is where the helper runs from" "$FLOW_ERR" "config helper"
+flow_run none SOAPCAP_DEIDENTIFY_DIR="$FLOW_DIR/deid-env" -- deidentify
+assert_contains "helper folder: one set in the environment is used when config.sh sets none" "$FLOW_ERR" "env helper"
+flow_run none SOAPCAP_CONFIG="$FLOW_DIR/deid-config.sh" SOAPCAP_DEIDENTIFY_DIR="$FLOW_DIR/deid-env" -- deidentify
+assert_contains "helper folder: ...and config.sh's wins over it, as for every setting" "$FLOW_ERR" "config helper"
+flow_run none SOAPCAP_CONFIG="$FLOW_DIR/deid-config.sh" SOAPCAP_DEIDENTIFY_BIN="$FLOW_DIR/deid-bin/soapcap-deidentify-helper" -- deidentify
+assert_contains "helper folder: SOAPCAP_DEIDENTIFY_BIN still names the helper outright" "$FLOW_ERR" "bin helper"
+# Later runs expect no helper in the default folder.
+rm -rf "$FLOW_DIR/home/.local/share/soapcap/deidentify"
+
 # --- one context size per note, an output cap, the host check -------------
 
 awk 'BEGIN { for (i = 0; i < 150; i++) print "Client: one two three four five six seven eight nine ten eleven twelve" }' > "$FLOW_DIR/long.txt"
