@@ -107,11 +107,12 @@ flow_run() {
 # terminal run: keypresses while recording, the pause, and session's prompts.
 # STEPS, one per line, are "TEXT<tab>KEYS": once TEXT appears in what soapcap
 # has printed since the last step, KEYS are typed (printf %b escapes: \n is
-# Enter, \003 Ctrl-C). A step whose TEXT never appears is recorded in
-# FLOW_STUCK and ends the run. FLOW_ROWS sets the terminal's height (default
-# 60, tall enough that nothing is paged). Sets FLOW_OUT (everything the
-# terminal showed, stdout and stderr together) and FLOW_RC; FLOW_ERR is
-# empty.
+# Enter, \003 Ctrl-C). A step whose TEXT is "recording" also waits for that
+# leg's stub yap to have started (see below). A step whose TEXT never
+# appears is recorded in FLOW_STUCK and ends the run. FLOW_ROWS sets the
+# terminal's height (default 60, tall enough that nothing is paged). Sets
+# FLOW_OUT (everything the terminal showed, stdout and stderr together) and
+# FLOW_RC; FLOW_ERR is empty.
 flow_tty() {
   local envs=()
   while [ "$1" != "--" ]; do envs+=("$1"); shift; done
@@ -145,9 +146,10 @@ flow_tty() {
   # shellcheck disable=SC2016  # $SIG is a perl variable, not a shell one
   exec 3> >(/usr/bin/perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "${cmd[@]}" >"$FLOW_DIR/out" 2>&1)
 
-  # Every wait here is bounded: a step gets 10 seconds to show up, the run
-  # 20 more to finish, and whatever is left after that is killed.
-  local text keys seen=0 i
+  # Every wait here is bounded: a step gets 10 seconds to show up (a
+  # recording step 10 more for its stub yap to start), the run 20 more to
+  # finish, and whatever is left after that is killed.
+  local text keys seen=0 legs=0 i
   while IFS=$'\t' read -r text keys; do
     i=0
     until tail -c "+$((seen + 1))" "$FLOW_DIR/out" | LC_ALL=C grep -qF -- "$text"; do
@@ -158,6 +160,20 @@ flow_tty() {
       sleep 0.1
     done
     seen=$(wc -c < "$FLOW_DIR/out" | tr -d ' ')
+    # "recording" is printed as soon as yap is started in the background,
+    # which starts it with SIGINT ignored until it sets its own handler; a
+    # key typed before then (sent on to yap as SIGINT) would be lost. The
+    # stub logs "started" once its handler is in place, once per leg.
+    if [ "$text" = recording ]; then
+      legs=$((legs + 1)); i=0
+      until [ "$(grep -c '^started' "$FLOW_DIR/yap.log")" -ge "$legs" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+          FLOW_STUCK="(the stub yap never started)"; break 2
+        fi
+        sleep 0.1
+      done
+    fi
     printf '%b' "$keys" >&3
   done
   # soapcap has finished once the wrapper has written its exit status.
