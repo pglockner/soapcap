@@ -428,6 +428,30 @@ assert_eq "helper install: run by hand, installs into the folder config.sh names
   "$([ -d "$di_dir/config-deid/venv" ] && echo yes || echo no) $([ -e "$di_dir/home/.local/share/soapcap/deidentify" ] && echo yes || echo no)"
 rm -rf "$di_dir"
 
+# --- tools/models/install.sh: which folder, run by hand -------------------
+#
+# With the folder set only in config.sh. Stand-ins for uname, xcrun, cmake and
+# git; git fails, so it stops at the fetch, after making its folder. macOS
+# only: it reads the Mac's memory size with /usr/sbin/sysctl first.
+
+if [ "$(uname)" = Darwin ]; then
+  mi_dir=$(mktemp -d)
+  mkdir -p "$mi_dir/bin"
+  printf '#!/bin/sh\necho arm64\n' > "$mi_dir/bin/uname"
+  printf '#!/bin/sh\nexit 0\n' > "$mi_dir/bin/xcrun"
+  printf '#!/bin/sh\nexit 0\n' > "$mi_dir/bin/cmake"
+  printf '#!/bin/sh\nexit 1\n' > "$mi_dir/bin/git"
+  chmod +x "$mi_dir/bin/"*
+  printf 'SOAPCAP_ENGINE_DIR="%s"\n' "$mi_dir/config-engine" > "$mi_dir/config.sh"
+  env -i PATH="$mi_dir/bin:/usr/bin:/bin" HOME="$mi_dir/home" SOAPCAP_CONFIG="$mi_dir/config.sh" \
+    "$here/tools/models/install.sh" gemma4-e4b >/dev/null 2>&1
+  assert_eq "models install: run by hand, installs into the folder config.sh names, not the default" "yes no" \
+    "$([ -d "$mi_dir/config-engine" ] && echo yes || echo no) $([ -e "$mi_dir/home/.local/share/soapcap/engine" ] && echo yes || echo no)"
+  rm -rf "$mi_dir"
+else
+  echo "skip models install: folder from config.sh (macOS only)"
+fi
+
 # --- structured style: rendering (lib/structured/render.jq) -------------
 
 sjq() { jq -r -L "$here/lib/structured" "$@"; }
