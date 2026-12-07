@@ -994,14 +994,26 @@ recording${tab}q
 De-identify the transcript now${tab}\n
 Show the transcript?${tab}\n
 Draft a note?${tab}n\n
-Run it now${tab}n\n
+Run it now${tab}\n
 Press Enter${tab}\n
 STEPS
 assert_eq "session: an unfinished helper install, on a terminal: every prompt appeared" "" "$FLOW_STUCK"
 assert_contains "session: ...goes on with the original transcript" "$FLOW_OUT" "Client: Not great this week"
 assert_contains "session: ...offers the repair after the session's last line" \
   "$(printf '%s\n' "$FLOW_OUT" | sed -n '/Nothing was written to disk/,$p')" "setup isn't finished"
-assert_eq "session: ...and after a no, runs nothing and still exits 0" "0" "$FLOW_RC$(deid_runs)"
+assert_contains "session: ...with no as the default" "$FLOW_OUT" "Run it now (a few minutes)? [y/N]"
+assert_eq "session: ...so Enter runs nothing, and it still exits 0" "0" "$FLOW_RC$(deid_runs)"
+
+deid_unfinished
+flow_tty SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- session <<STEPS
+recording${tab}q
+De-identify the transcript now${tab}\n
+Show the transcript?${tab}n\n
+Draft a note?${tab}n\n
+Run it now${tab}y\n
+Press Enter${tab}\n
+STEPS
+assert_eq "session: ...a typed yes runs the installer, and it still exits 0" "0 ran" "$FLOW_RC $(deid_runs)"
 
 FLOW_SOAPCAP="$here/bin/soapcap"
 
