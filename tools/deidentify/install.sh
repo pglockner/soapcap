@@ -18,6 +18,30 @@ launcher="$dir/soapcap-deidentify-helper"
 . "$here/../../lib/deidentify.sh"   # sc_deidentify_state
 
 die() { echo "de-identify setup: $*" >&2; exit 1; }
+issues="https://github.com/pglockner/soapcap/issues"
+
+# Whether the installed packages can work on this Mac at all, checked the way
+# test/deidentify-packages.sh checks a package list: nothing missing, and mlx
+# loads. Downloads nothing. A list resolved for another platform installs
+# without an error and still fails here, which a re-run can't change.
+packages_work() {
+  { uv pip check --python "$venv/bin/python" \
+      && "$venv/bin/python" -c 'import mlx.core'; } >>"$dir/install.log" 2>&1
+}
+
+# die_packages LOG — the step that failed did so because of the packages, so
+# say what helps instead of a re-run, which would install the same ones.
+die_packages() {
+  cat >&2 <<EOF
+de-identify setup: the installed packages are not complete for this Mac, so the model can't run.
+  Running this script again won't fix that. Update soapcap (double-click update.command,
+  or run git pull in the soapcap folder), then run this script again.
+  If it still fails after the update, soapcap's package list is wrong: please report it at
+  $issues
+  Details: $1 and $dir/install.log
+EOF
+  exit 1
+}
 
 # soapcap treats the launcher as "set up", so it exists only after a run whose
 # last check passed: any earlier one goes now, and this run builds its own
@@ -56,20 +80,32 @@ chmod +x "$new"
 
 # --- 3. the model (~130MB; the only step that uses the network at run time) --
 echo "==> Downloading the PII model (~130MB, one time; no transcript data involved)"
-"$new" --fetch 2>"$dir/fetch.log" || { cat "$dir/fetch.log" >&2; die "model download failed — re-run to retry"; }
+# The helper's own message stays in fetch.log: when the packages are the
+# problem it is OpenMed's, about integrity and tampering, and wrong.
+if ! "$new" --fetch 2>"$dir/fetch.log"; then
+  packages_work || die_packages "$dir/fetch.log"
+  die "the model download failed, or the downloaded files didn't pass their check.
+  Running this script again retries it; network trouble is the usual cause.
+  Details: $dir/fetch.log"
+fi
 weights=$(find "$dir/models" -name weights.safetensors | head -n 1)
-[ -n "$weights" ] || die "the model's weights weren't downloaded"
+[ -n "$weights" ] || die "the model download finished without the model's weights. Running this script again retries it.
+  Details: $dir/fetch.log"
 if [ "$(shasum -a 256 "$weights" | cut -d' ' -f1)" != "$WEIGHTS_SHA256" ]; then
-  die "downloaded weights don't match the tested model's checksum — the upstream file may have changed"
+  die "downloaded weights don't match the tested model's checksum — the upstream file may have changed.
+  Running this script again won't change that; please report it at $issues"
 fi
 
 # --- 4. check it works, offline, then put it in place ------------------------
 sc_deidentify_state "$new"
-case "$SC_DEIDENTIFY_STATE" in
-  ok) ;;
-  incomplete) die "the helper's model or packages are not complete — see $dir/install.log" ;;
-  *) die "the helper didn't redact a test name (exit $SC_DEIDENTIFY_EXIT) — see $dir/install.log" ;;
-esac
+if [ "$SC_DEIDENTIFY_STATE" != ok ]; then
+  # The check discards the helper's message; this keeps one for the report.
+  printf 'My name is Jordan Fitzgerald.' | "$new" >/dev/null 2>"$dir/check.log" || true
+  packages_work || die_packages "$dir/check.log"
+  die "the helper didn't redact a test name (exit $SC_DEIDENTIFY_EXIT), though its packages and model are in place.
+  Please report it at $issues
+  Details: $dir/check.log"
+fi
 mv "$new" "$launcher"
 
 cat <<DONE

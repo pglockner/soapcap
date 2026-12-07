@@ -881,6 +881,94 @@ FLOW_SOAPCAP="$here/bin/soapcap"
 rm -f "$flow_cfg"
 flow_record
 
+# An unfinished de-identify install, offered for finishing where it turns up,
+# on the same copy of soapcap. Its tools/deidentify/install.sh is a stub that
+# puts the working stand-in in place (or fails, with STUB_DEID_INSTALL=fail),
+# saying so on stdout, which must never reach soapcap's own.
+deid_dir="$FLOW_DIR/deid"
+mkdir -p "$flow_root/tools/deidentify"
+cat > "$flow_root/tools/deidentify/install.sh" <<EOF
+#!/usr/bin/env bash
+echo ran >> "$FLOW_DIR/deid-install.log"
+rm -f "\$SOAPCAP_DEIDENTIFY_DIR/soapcap-deidentify-helper"
+echo "installer output"
+[ "\${STUB_DEID_INSTALL:-}" = fail ] && { echo "de-identify setup: stub failure" >&2; exit 1; }
+cp "$FLOW_BIN/deid-ok" "\$SOAPCAP_DEIDENTIFY_DIR/soapcap-deidentify-helper"
+EOF
+chmod +x "$flow_root/tools/deidentify/install.sh"
+# That soapcap with its stdout going to a file, as in
+# `soapcap deidentify FILE | soapcap note`, its stdin and stderr on the terminal.
+cat > "$FLOW_DIR/piped-soapcap" <<EOF
+#!/usr/bin/env bash
+exec "$flow_root/bin/soapcap" "\$@" >"$FLOW_DIR/piped.out"
+EOF
+chmod +x "$FLOW_DIR/piped-soapcap"
+deid_unfinished() {
+  mkdir -p "$deid_dir"; cp "$FLOW_BIN/deid-incomplete" "$deid_dir/soapcap-deidentify-helper"
+  rm -f "$FLOW_DIR/deid-install.log"; : > "$FLOW_DIR/piped.out"
+}
+deid_runs() { cat "$FLOW_DIR/deid-install.log" 2>/dev/null; }
+FLOW_SOAPCAP="$FLOW_DIR/piped-soapcap"
+
+deid_unfinished
+flow_tty SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- deidentify "$FLOW_DIR/transcript.txt" <<STEPS
+Run it now${tab}\n
+STEPS
+assert_eq "deidentify: on a terminal, an unfinished helper install is offered for finishing" "" "$FLOW_STUCK"
+assert_eq "deidentify: ...a yes runs its installer" "ran" "$(deid_runs)"
+assert_contains "deidentify: ...whose output goes to the terminal" "$FLOW_OUT" "installer output"
+assert_eq "deidentify: ...then de-identifies the transcript as asked, and only that goes to stdout" "0 Therapist: HI
+Client: HELLO" "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
+
+deid_unfinished
+flow_tty SOAPCAP_DEIDENTIFY_DIR="$deid_dir" STUB_DEID_INSTALL=fail -- deidentify "$FLOW_DIR/transcript.txt" <<STEPS
+Run it now${tab}\n
+STEPS
+assert_contains "deidentify: a repair that fails says why" "$FLOW_OUT" "stub failure"
+assert_eq "deidentify: ...and fails as before: exit 1, nothing on stdout" "1 " "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
+assert_contains "deidentify: ...saying nothing was printed" "$FLOW_OUT" "Nothing was printed"
+
+deid_unfinished
+flow_tty SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- deidentify "$FLOW_DIR/transcript.txt" <<STEPS
+Run it now${tab}n\n
+STEPS
+assert_eq "deidentify: a no doesn't run the installer" "" "$(deid_runs)"
+assert_eq "deidentify: ...and fails as before: exit 1, nothing on stdout" "1 " "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
+
+FLOW_SOAPCAP="$flow_root/bin/soapcap"
+deid_unfinished
+FLOW_STDIN="$FLOW_DIR/transcript.txt" flow_run none SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- deidentify
+assert_eq "deidentify: piped in, no offer and no installer" "" "$(deid_runs)"
+assert_not_contains "deidentify: ...not even the question" "$FLOW_ERR" "setup isn't finished"
+assert_eq "deidentify: ...exit 1, nothing on stdout" "1 " "$FLOW_RC $FLOW_OUT"
+
+# Session carries on with the original transcript, as before; on a terminal
+# the repair is offered once the session is over.
+deid_unfinished
+flow_run TERM SOAPCAP_DEIDENTIFY_DIR="$deid_dir" SOAPCAP_SESSION_DEIDENTIFY=yes -- session --format soap
+assert_contains "session: an unfinished helper install, off a terminal: carries on with the original transcript" \
+  "$FLOW_ERR" "continuing with the original transcript"
+assert_contains "session: ...shows it" "$FLOW_OUT" "Client: Not great this week"
+assert_contains "session: ...drafts the note" "$FLOW_OUT" "Stub note"
+assert_not_contains "session: ...and offers no repair" "$FLOW_ERR" "setup isn't finished"
+
+deid_unfinished
+flow_tty SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- session <<STEPS
+recording${tab}q
+De-identify the transcript now${tab}\n
+Show the transcript?${tab}\n
+Draft a note?${tab}n\n
+Run it now${tab}n\n
+Press Enter${tab}\n
+STEPS
+assert_eq "session: an unfinished helper install, on a terminal: every prompt appeared" "" "$FLOW_STUCK"
+assert_contains "session: ...goes on with the original transcript" "$FLOW_OUT" "Client: Not great this week"
+assert_contains "session: ...offers the repair after the session's last line" \
+  "$(printf '%s\n' "$FLOW_OUT" | sed -n '/Nothing was written to disk/,$p')" "setup isn't finished"
+assert_eq "session: ...and after a no, runs nothing and still exits 0" "0" "$FLOW_RC$(deid_runs)"
+
+FLOW_SOAPCAP="$here/bin/soapcap"
+
 # --- misc ----------------------------------------------------------------
 
 flow_run none -- version
