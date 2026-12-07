@@ -3,8 +3,8 @@
 # llama-server from PrismML's llama.cpp fork — the runtime soapcap's prompts
 # were tested on, and the only one that loads Bonsai's PTQ1_0 weights — then
 # downloads each named model, checked against a pinned checksum. Safe to
-# re-run; skips whatever is already done. Installs into SOAPCAP_ENGINE_DIR
-# (default ~/.local/share/soapcap/engine).
+# re-run; skips whatever is already done. Installs into SOAPCAP_ENGINE_DIR,
+# from config.sh or the environment (default ~/.local/share/soapcap/engine).
 #
 #   tools/models/install.sh gemma4-e4b          the default model
 #   tools/models/install.sh bonsai              the slower, more careful one
@@ -51,7 +51,11 @@ for model in "$@"; do
   pin "$model" || die "unknown model '$model' — use gemma4-e4b or bonsai"
 done
 
-dir="${SOAPCAP_ENGINE_DIR:-$HOME/.local/share/soapcap/engine}"
+# The folder soapcap will look in: config.sh's if it sets one, so a run by
+# hand installs where soapcap runs the engine from.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=/dev/null
+dir=$( set +eu; . "$here/../../lib/common.sh"; printf '%s' "$SOAPCAP_ENGINE_DIR" )
 src="$dir/llama.cpp"
 server="$src/build/bin/llama-server"
 
