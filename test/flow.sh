@@ -960,6 +960,17 @@ STEPS
 assert_eq "deidentify: a no doesn't run the installer" "" "$(deid_runs)"
 assert_eq "deidentify: ...and fails as before: exit 1, nothing on stdout" "1 " "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
 
+# The helper's folder set only in config.sh (none under ~/.local/share): the
+# repair is offered for that folder's helper, and its installer installs there.
+printf 'SOAPCAP_DEIDENTIFY_DIR="%s"\n' "$deid_dir" > "$FLOW_DIR/deid-dir-config.sh"
+deid_unfinished
+flow_tty SOAPCAP_CONFIG="$FLOW_DIR/deid-dir-config.sh" -- deidentify "$FLOW_DIR/transcript.txt" <<STEPS
+Run it now${tab}\n
+STEPS
+assert_eq "deidentify: a helper folder set only in config.sh: the unfinished install is offered for finishing" "" "$FLOW_STUCK"
+assert_eq "deidentify: ...its installer installs into that folder, whose helper then de-identifies" "0 Therapist: HI
+Client: HELLO" "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
+
 FLOW_SOAPCAP="$flow_root/bin/soapcap"
 deid_unfinished
 FLOW_STDIN="$FLOW_DIR/transcript.txt" flow_run none SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- deidentify
