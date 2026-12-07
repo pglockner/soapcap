@@ -27,14 +27,14 @@ sc_deidentify_state() {
   return 0
 }
 
-# sc_deidentify_repair_offer — once a run has found the helper's install
+# sc_deidentify_repair_offer [no] — once a run has found the helper's install
 # unfinished (SC_DEIDENTIFY_UNFINISHED), offers to finish it now with
 # tools/deidentify/install.sh. Asked only when a person is at the terminal
 # (stdin and stderr both one) and the helper soapcap runs is the one that
-# installer puts in place. The installer's output goes to the terminal,
-# never down a pipe soapcap writes to. Returns 0 once the setup has
-# finished; 1 when it wasn't offered, was declined, or failed (the
-# installer has said why).
+# installer puts in place; bare Enter is a yes, or with "no" a no (as
+# sc_confirm). The installer's output goes to the terminal, never down a
+# pipe soapcap writes to. Returns 0 once the setup has finished; 1 when it
+# wasn't offered, was declined, or failed (the installer has said why).
 sc_deidentify_repair_offer() {
   [ "${SC_DEIDENTIFY_UNFINISHED:-}" = 1 ] && [ -t 0 ] && [ -t 2 ] || return 1
   [ "$SOAPCAP_DEIDENTIFY_BIN" = "$SOAPCAP_DEIDENTIFY_DIR/soapcap-deidentify-helper" ] || return 1
@@ -42,7 +42,7 @@ sc_deidentify_repair_offer() {
   # width.
   sc_info ""
   sc_info "De-identification's setup isn't finished; ${SC_ROOT:-.}/tools/deidentify/install.sh finishes it."
-  sc_confirm "Run it now (a few minutes)?" || return 1
+  sc_confirm "Run it now (a few minutes)?" "${1:-yes}" || return 1
   SOAPCAP_DEIDENTIFY_DIR="$SOAPCAP_DEIDENTIFY_DIR" "${SC_ROOT:-.}/tools/deidentify/install.sh" >&2 || return 1
   SC_DEIDENTIFY_UNFINISHED=""
   return 0

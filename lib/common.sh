@@ -220,16 +220,29 @@ sc_to_clipboard() {
 # installer stays plain-text throughout rather than switching styles
 # partway through.
 
-# sc_confirm PROMPT — asks a yes/no question, defaulting to yes on bare
-# Enter either way. Returns 0 for yes, 1 for no.
+# sc_confirm PROMPT [no] — asks a yes/no question, defaulting to yes on bare
+# Enter either way; with "no", to no (anything but a yes is a no). Returns 0
+# for yes, 1 for no.
 sc_confirm() {
-  local prompt="$1"
+  local prompt="$1" default="${2:-yes}"
   if [ -z "${SOAPCAP_NO_GUM:-}" ] && command -v gum >/dev/null 2>&1; then
-    gum confirm "$prompt"
+    if [ "$default" = no ]; then
+      gum confirm --default=false "$prompt"
+    else
+      gum confirm "$prompt"
+    fi
     return $?
   fi
-  printf '%s [Y/n] ' "$prompt" >&2
   local ans=""
+  if [ "$default" = no ]; then
+    printf '%s [y/N] ' "$prompt" >&2
+    read -r ans || true
+    case "$ans" in
+      y|Y|yes|Yes|YES) return 0 ;;
+      *)               return 1 ;;
+    esac
+  fi
+  printf '%s [Y/n] ' "$prompt" >&2
   read -r ans || true
   case "$ans" in
     n|N|no|No) return 1 ;;

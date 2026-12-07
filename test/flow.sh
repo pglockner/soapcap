@@ -976,6 +976,17 @@ STEPS
 assert_eq "deidentify: a no doesn't run the installer" "" "$(deid_runs)"
 assert_eq "deidentify: ...and fails as before: exit 1, nothing on stdout" "1 " "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
 
+# The helper's folder set only in config.sh (none under ~/.local/share): the
+# repair is offered for that folder's helper, and its installer installs there.
+printf 'SOAPCAP_DEIDENTIFY_DIR="%s"\n' "$deid_dir" > "$FLOW_DIR/deid-dir-config.sh"
+deid_unfinished
+flow_tty SOAPCAP_CONFIG="$FLOW_DIR/deid-dir-config.sh" -- deidentify "$FLOW_DIR/transcript.txt" <<STEPS
+Run it now${tab}\n
+STEPS
+assert_eq "deidentify: a helper folder set only in config.sh: the unfinished install is offered for finishing" "" "$FLOW_STUCK"
+assert_eq "deidentify: ...its installer installs into that folder, whose helper then de-identifies" "0 Therapist: HI
+Client: HELLO" "$FLOW_RC $(cat "$FLOW_DIR/piped.out")"
+
 FLOW_SOAPCAP="$flow_root/bin/soapcap"
 deid_unfinished
 FLOW_STDIN="$FLOW_DIR/transcript.txt" flow_run none SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- deidentify
@@ -999,14 +1010,26 @@ recording${tab}q
 De-identify the transcript now${tab}\n
 Show the transcript?${tab}\n
 Draft a note?${tab}n\n
-Run it now${tab}n\n
+Run it now${tab}\n
 Press Enter${tab}\n
 STEPS
 assert_eq "session: an unfinished helper install, on a terminal: every prompt appeared" "" "$FLOW_STUCK"
 assert_contains "session: ...goes on with the original transcript" "$FLOW_OUT" "Client: Not great this week"
 assert_contains "session: ...offers the repair after the session's last line" \
   "$(printf '%s\n' "$FLOW_OUT" | sed -n '/Nothing was written to disk/,$p')" "setup isn't finished"
-assert_eq "session: ...and after a no, runs nothing and still exits 0" "0" "$FLOW_RC$(deid_runs)"
+assert_contains "session: ...with no as the default" "$FLOW_OUT" "Run it now (a few minutes)? [y/N]"
+assert_eq "session: ...so Enter runs nothing, and it still exits 0" "0" "$FLOW_RC$(deid_runs)"
+
+deid_unfinished
+flow_tty SOAPCAP_DEIDENTIFY_DIR="$deid_dir" -- session <<STEPS
+recording${tab}q
+De-identify the transcript now${tab}\n
+Show the transcript?${tab}n\n
+Draft a note?${tab}n\n
+Run it now${tab}y\n
+Press Enter${tab}\n
+STEPS
+assert_eq "session: ...a typed yes runs the installer, and it still exits 0" "0 ran" "$FLOW_RC $(deid_runs)"
 
 FLOW_SOAPCAP="$here/bin/soapcap"
 

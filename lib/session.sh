@@ -369,6 +369,6 @@ sc_cmd_session() {
   fi
   # The session went on without de-identification when the helper's install
   # turned out unfinished; now that it's done, offer to finish the install
-  # so it works next time.
-  sc_deidentify_repair_offer || :
+  # so it works next time. Here, at the session's end, bare Enter skips it.
+  sc_deidentify_repair_offer no || :
 }
