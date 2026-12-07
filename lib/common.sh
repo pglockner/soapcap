@@ -33,9 +33,8 @@ SOAPCAP_SAVE_DIR="${SOAPCAP_SAVE_DIR:-$HOME/soapcap/transcripts}"
 # `deidentify` (local PII redaction, set up opt-in by tools/deidentify/
 # install.sh — see README "De-identify"). No separate on/off toggle exists —
 # the helper's absence is the toggle; sc_deidentify_transcript fails closed
-# with an actionable message when it's missing.
-SOAPCAP_DEIDENTIFY_DIR="${SOAPCAP_DEIDENTIFY_DIR:-$HOME/.local/share/soapcap/deidentify}"
-SOAPCAP_DEIDENTIFY_BIN="${SOAPCAP_DEIDENTIFY_BIN:-$SOAPCAP_DEIDENTIFY_DIR/soapcap-deidentify-helper}"
+# with an actionable message when it's missing. Its folder and helper are
+# resolved after config.sh, below.
 
 _sc_cfg="${SOAPCAP_CONFIG:-$HOME/.config/soapcap/config.sh}"
 # shellcheck source=/dev/null
@@ -55,6 +54,12 @@ SOAPCAP_LLAMA_SERVER="${SOAPCAP_LLAMA_SERVER:-$SOAPCAP_ENGINE_DIR/llama.cpp/buil
 SOAPCAP_GEMMA_GGUF="${SOAPCAP_GEMMA_GGUF:-$SOAPCAP_ENGINE_DIR/gemma-4-E4B-it-Q4_K_M.gguf}"
 SOAPCAP_BONSAI_GGUF="${SOAPCAP_BONSAI_GGUF:-$SOAPCAP_ENGINE_DIR/Ternary-Bonsai-2-27B-PTQ1_0.gguf}"
 SOAPCAP_ENGINE_PORT="${SOAPCAP_ENGINE_PORT:-18080}"
+
+# The de-identify helper, likewise after config.sh: a SOAPCAP_DEIDENTIFY_DIR
+# set there (as tools/deidentify/install.sh says to, for a custom location)
+# moves the helper too, unless SOAPCAP_DEIDENTIFY_BIN names one outright.
+SOAPCAP_DEIDENTIFY_DIR="${SOAPCAP_DEIDENTIFY_DIR:-$HOME/.local/share/soapcap/deidentify}"
+SOAPCAP_DEIDENTIFY_BIN="${SOAPCAP_DEIDENTIFY_BIN:-$SOAPCAP_DEIDENTIFY_DIR/soapcap-deidentify-helper}"
 
 # ---- logging (everything human-facing goes to stderr; stdout is data) -------
 sc_err()  { printf 'soapcap: %s\n' "$*" >&2; }

@@ -419,6 +419,13 @@ di_install STUB_UV_SYNC=fail; rc=$?
 assert_eq "helper install: a failed package step over an earlier install exits non-zero" "1" "$rc"
 assert_eq "helper install: ...and takes the earlier launcher away" "no" \
   "$([ -e "$di_dir/deid/soapcap-deidentify-helper" ] && echo yes || echo no)"
+
+# Run by hand, with the folder set only in config.sh.
+printf 'SOAPCAP_DEIDENTIFY_DIR="%s"\n' "$di_dir/config-deid" > "$di_dir/config.sh"
+env -i PATH="$di_dir/bin:/usr/bin:/bin" HOME="$di_dir/home" SOAPCAP_CONFIG="$di_dir/config.sh" \
+  "$here/tools/deidentify/install.sh" >/dev/null 2>&1
+assert_eq "helper install: run by hand, installs into the folder config.sh names, not the default" "yes no" \
+  "$([ -d "$di_dir/config-deid/venv" ] && echo yes || echo no) $([ -e "$di_dir/home/.local/share/soapcap/deidentify" ] && echo yes || echo no)"
 rm -rf "$di_dir"
 
 # --- structured style: rendering (lib/structured/render.jq) -------------

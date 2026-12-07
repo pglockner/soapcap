@@ -346,7 +346,10 @@ if [ "$kept_retired" -eq 1 ] && [ "$gemma_ready" -eq 0 ] && sc_retired_fallback;
 fi
 
 deidentify_ready=0
-deidentify_dir="${SOAPCAP_DEIDENTIFY_DIR:-$HOME/.local/share/soapcap/deidentify}"
+# The helper folder soapcap will look in, config.sh's if it sets one (as for
+# the engine folder above).
+# shellcheck source=/dev/null
+deidentify_dir=$( set +eu; . "$here/lib/common.sh"; printf '%s' "$SOAPCAP_DEIDENTIFY_DIR" )
 # Set up means it works (doctor's test), not just that its launcher exists.
 sc_deidentify_state "$deidentify_dir/soapcap-deidentify-helper"
 if [ "$SC_DEIDENTIFY_STATE" = ok ]; then
@@ -363,7 +366,7 @@ elif [ -t 0 ]; then
   case "$ans" in
     n|N|no|No) : ;;
     *)
-      if "$here/tools/deidentify/install.sh"; then
+      if SOAPCAP_DEIDENTIFY_DIR="$deidentify_dir" "$here/tools/deidentify/install.sh"; then
         deidentify_ready=1
       else
         echo "==> De-identification isn't set up (see above for why and what to do)."

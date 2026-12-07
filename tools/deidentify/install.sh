@@ -3,15 +3,19 @@
 # a private Python environment with OpenMed's on-device PII model. Needs no
 # Python or Xcode on the Mac beforehand: uv (installed via Homebrew if
 # missing) downloads its own Python. Safe to re-run; skips whatever is
-# already done. Installs into SOAPCAP_DEIDENTIFY_DIR
-# (default ~/.local/share/soapcap/deidentify); delete that folder to remove it.
+# already done. Installs into SOAPCAP_DEIDENTIFY_DIR, from config.sh or the
+# environment as soapcap reads it (default ~/.local/share/soapcap/deidentify);
+# delete that folder to remove it.
 set -eu
 
 PYTHON_VERSION="3.12"
 WEIGHTS_SHA256="87fff672bfae2ee052b0c046b5cbe1bc14792b93eaeca2b2526ac6dd2926cdc9"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-dir="${SOAPCAP_DEIDENTIFY_DIR:-$HOME/.local/share/soapcap/deidentify}"
+# The folder soapcap will look in: config.sh's if it sets one, so a run by
+# hand installs where soapcap runs the helper from.
+# shellcheck source=/dev/null
+dir=$( set +eu; . "$here/../../lib/common.sh"; printf '%s' "$SOAPCAP_DEIDENTIFY_DIR" )
 venv="$dir/venv"
 launcher="$dir/soapcap-deidentify-helper"
 # shellcheck source=lib/deidentify.sh
